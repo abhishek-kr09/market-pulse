@@ -1,21 +1,63 @@
 # Market Pulse
 
-**Talent Market Scout** turns a hiring request into an evidence-backed view of live job-market data. Phases 1–3 are implemented: request intake and clarification, live Adzuna search and analysis, and Pydantic JSON/Markdown report generation in a Streamlit dashboard.
+### Talent Market Scout
 
-## Features
+Market Pulse turns a hiring request into an evidence-backed snapshot of the
+talent market. It searches live Adzuna job postings, summarizes demand, skills,
+and supported salary data, then produces downloadable JSON and Markdown
+reports.
 
-- Typed LangGraph `StateGraph` with Pydantic request validation.
-- Human-in-the-loop clarification pauses with LangGraph `interrupt()` and resumes via `Command(resume=...)` on the same `thread_id`, checkpointed with `MemorySaver`.
-- Structured LLM search plans and LLM-selected calls to a LangChain `@tool` for the live Adzuna Jobs API.
-- Duplicate removal, sparse-result broadening (up to two retries), and bounded Adzuna timeout/rate-limit retries.
-- Demand, compensation disclosure, and normalized skill analysis. Skills are counted once per posting; datasets over 200 postings are batched.
-- Pydantic-validated report with evidence counts and posting IDs, confidence levels, recommendations, a hiring outlook, assumptions/run notes, and source references.
-- Streamlit dashboard with employer counts and skill counts derived from traceable report evidence, a demanded-skills bar chart, and JSON/Markdown downloads.
-- Salary statistics use only disclosed values with supported currency and explicit pay period. Values without period are not annualized by assumption; currencies are not silently converted.
+## What it does
+
+- **Clarifies ambiguous requests:** LangGraph pauses for human input and resumes
+  the same checkpointed thread.
+- **Searches live postings:** an LLM plans relevant title variations and selects
+  searches through the Adzuna LangChain tool.
+- **Retries responsibly:** deduplicates results and broadens sparse searches at
+  most twice.
+- **Keeps findings traceable:** insight counts, employer and skill counts, and
+  expandable evidence refer to collected postings.
+- **Avoids invented compensation:** salary comparisons require usable currency
+  and explicit pay-period information.
+- **Generates practical reports:** a Streamlit dashboard provides a skills
+  chart, hiring outlook, recommendations, and JSON/Markdown downloads.
+
+## Workflow
+
+1. Validate the role, location, experience level, work mode, and optional
+   currency.
+2. Ask clarification questions when required; resume using the same
+   `thread_id`.
+3. Plan searches, retrieve and deduplicate Adzuna postings, then retry a sparse
+   search up to two times.
+4. Analyze demand, compensation disclosures, and normalized skills. Inputs over
+   200 postings are processed in batches.
+5. Validate and display the report, including confidence, evidence counts,
+   assumptions, and source references.
+
+## Architecture
+
+| Component | Responsibility |
+| --- | --- |
+| LangGraph `StateGraph` | Typed workflow state, routing, retries, and checkpoints |
+| LangChain model and `@tool` | Search planning and Adzuna tool selection |
+| Adzuna Jobs API | Live job-posting source |
+| Pydantic | Request, plan, and report validation |
+| Streamlit | Hiring form, clarification, dashboard, and downloads |
+
+`MemorySaver` stores graph checkpoints. The CLI and Streamlit UI use
+`Command(resume=...)` with the original thread ID to continue interrupted
+requests.
+
+## Requirements
+
+- Python 3.11+
+- Adzuna API credentials
+- One supported LLM provider: Gemini, OpenAI, or Anthropic
 
 ## Setup
 
-Use Python 3.11 or newer:
+Run these commands from the project directory in PowerShell:
 
 ```powershell
 py -3.12 -m venv .venv
@@ -24,7 +66,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Configure `.env` with Adzuna credentials and one LLM provider. For Gemini:
+Set the provider and credentials in `.env`. For Gemini:
 
 ```env
 LLM_PROVIDER=gemini
@@ -34,9 +76,11 @@ ADZUNA_APP_ID=your_adzuna_app_id
 ADZUNA_API_KEY=your_adzuna_api_key
 ```
 
-Other supported providers are `openai` and `anthropic`, using `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Keep `.env` private; never commit API keys.
+For OpenAI or Anthropic, set `LLM_PROVIDER` to `openai` or `anthropic` and
+provide `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Keep `.env` local; never commit
+API credentials.
 
-## Run Instructions
+## Run
 
 ### Streamlit dashboard
 
@@ -44,36 +88,39 @@ Other supported providers are `openai` and `anthropic`, using `OPENAI_API_KEY` o
 streamlit run app.py
 ```
 
-Enter the role, location, experience level, work mode, and optional currency. Ambiguous requests pause in the dashboard for clarification and continue on the same graph thread. After analysis, the app displays the report and provides **Download JSON** and **Download Markdown** buttons.
-While a report is being generated, a progress indicator appears. The dashboard also shows the employers and skills most represented in the collected sample, salary availability, hiring outlook, confidence, and evidence counts. Evidence posting IDs are tucked into expandable source tables so the main insights stay readable.
+Enter the hiring request and select **Generate market report**. If the request
+needs clarification, answer the displayed questions and choose **Continue to
+market search**. The report page includes source evidence and separate JSON
+and Markdown download buttons.
 
 ### Command line
 
-Run a clear request:
+Run a complete request:
 
 ```powershell
 python main.py --request-file .\samples\clear_request.json
 ```
 
-Run an ambiguous request (the CLI prompts for clarification before resuming):
+Run an intentionally ambiguous request. The CLI will prompt for missing
+information and resume the same graph thread:
 
 ```powershell
 python main.py --request-file .\samples\ambiguous_request.json
 ```
 
-The CLI asks clarification questions when needed, then prints the structured JSON report and Markdown report.
+The files under `samples/` document these scenarios. Live results vary with
+current listings and configured API access.
 
-## Report and evidence notes
+## Reading the report
 
-- Summary: two or three sentences describing the collected sample, not the entire market.
-- Insights: findings include evidence count, confidence, and posting IDs.
-- Recommendations: most common collected title, top observed skills, and a salary band only when comparable data supports one.
-- Compensation: reports disclosure percentage and currency-specific minimum, maximum, median, and middle 50% range when the source includes usable salary periods. Otherwise it explains why those statistics are unavailable.
-- Hiring outlook: one of Favourable, Competitive, or Hard to fill. Because the current posting dataset does not measure candidate supply or time-to-fill, the current report uses a low-confidence provisional Competitive outlook and states that limitation.
-- Run notes: clarification questions/answers, analyzed posting count, and assumptions.
-- Evidence: collected posting IDs and source links allow findings to be traced back to the retrieved records.
-
-Adzuna's standard search response may omit salary pay periods. In the verified Bengaluru example, the run analyzed 50 postings; six disclosed salary values, but none contained pay-period information, so comparable salary statistics were correctly left unavailable. Results vary as job listings change.
+- Posting counts describe the collected sample, not the entire labor market.
+- Skills are normalized and counted once per unique posting.
+- Salary disclosure is separate from comparable salary data. Missing or
+  unsupported pay periods are not treated as annual salaries or zero.
+- Hiring outlook is provisional: the posting sample does not measure candidate
+  supply or time-to-fill.
+- Confidence, evidence counts, source posting IDs, and assumptions accompany
+  the findings.
 
 ## Tests
 
@@ -81,8 +128,22 @@ Adzuna's standard search response may omit salary pay periods. In the verified B
 python -m pytest -v
 ```
 
-Automated tests mock LLM and API boundaries; they cover graph routing and resume, bounded retries, timeouts/rate limits, salary normalization limits, skill counts, batching, report validation, and provider errors. For live integration, configure valid credentials and run either sample command or the dashboard.
+The suite covers graph routing and resume, search broadening, deduplication,
+API error handling, salary and skill analysis, report validation, dashboard
+counts, and Streamlit clear/ambiguous interactions. The latest clean-environment
+run completed with **18 passed**.
 
-## Phase 4 status
+## Project files
 
-Phases 1–3 are implemented. The clear and ambiguous sample scenarios are documented in `samples/`; run them with configured API credentials to generate fresh reports. The test suite also includes Streamlit interaction coverage and checks for missing salaries, sparse results, and API failures. Complete a clean-environment run and record a demo before submission. See [WRITEUP.md](WRITEUP.md) for the technical overview.
+```text
+app.py                  Streamlit dashboard
+main.py                 CLI
+graph.py                LangGraph workflow
+nodes/                  Workflow nodes
+schemas/                Pydantic schemas
+tools/jobs_api.py       Adzuna integration
+utils/                  Analysis and dashboard helpers
+samples/                Clear and ambiguous request scenarios
+tests/                  Unit and Streamlit interaction tests
+WRITEUP.md              Technical overview
+```
