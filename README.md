@@ -1,27 +1,17 @@
 # Market Pulse
 
-**Talent Market Scout** turns a hiring request into an evidence-backed view of live job-market data. Phases 1 and 2 are implemented: the application validates and clarifies hiring requests, searches real Adzuna postings, retries sparse searches, and analyzes demand, disclosed compensation, and skills.
+**Talent Market Scout** turns a hiring request into an evidence-backed view of live job-market data. Phases 1–3 are implemented: request intake and clarification, live Adzuna search and analysis, and Pydantic JSON/Markdown report generation in a Streamlit dashboard.
 
-## Completed so far
+## Features
 
-### Phase 1: Intake and human clarification
-
-- Typed LangGraph `StateGraph` with a Pydantic hiring-request model.
-- Validates and normalizes role, location, experience level, work mode, and optional currency.
-- Ambiguous or incomplete requests pause with LangGraph `interrupt()`.
-- The CLI resumes with `Command(resume=...)` on the same `thread_id`, using a `MemorySaver` checkpointer.
-- Clarification is bounded to two rounds and returns a validation error if key details remain missing.
-
-### Phase 2: Live job search and market analysis
-
-- LangChain chat-model integration for Gemini, OpenAI, or Anthropic; default Gemini model is `gemini-3.5-flash-lite`.
-- Pydantic structured search plans contain job-title variations, location, Adzuna country code, recency window, and target posting count.
-- LLM-bound LangChain `@tool` retrieves real postings from the [Adzuna job search API](https://developer.adzuna.com/docs/search).
-- Deduplicates postings by Adzuna/source ID, canonical URL, or title/company/location fallback.
-- If fewer than 20 unique postings are found, the graph can broaden the search and retry at most twice. It continues with available evidence and a warning if results remain sparse.
-- Analyzes posting counts, titles, categories, and normalized skills. A skill is counted no more than once per posting. Inputs above 200 postings are processed in batches and merged.
-- Tracks salary disclosure separately from comparable salary data. Salary periods are annualized only when explicitly available; currencies remain grouped without an exchange-rate source. Missing or unknown-period salaries are not treated as zero or guessed.
-- Adzuna rate limits and timeouts use bounded retries. Provider and API errors are surfaced instead of silently substituting data.
+- Typed LangGraph `StateGraph` with Pydantic request validation.
+- Human-in-the-loop clarification pauses with LangGraph `interrupt()` and resumes via `Command(resume=...)` on the same `thread_id`, checkpointed with `MemorySaver`.
+- Structured LLM search plans and LLM-selected calls to a LangChain `@tool` for the live Adzuna Jobs API.
+- Duplicate removal, sparse-result broadening (up to two retries), and bounded Adzuna timeout/rate-limit retries.
+- Demand, compensation disclosure, and normalized skill analysis. Skills are counted once per posting; datasets over 200 postings are batched.
+- Pydantic-validated report with evidence counts and posting IDs, confidence levels, recommendations, a hiring outlook, assumptions/run notes, and source references.
+- Streamlit dashboard with report display and JSON/Markdown downloads.
+- Salary statistics use only disclosed values with supported currency and explicit pay period. Values without period are not annualized by assumption; currencies are not silently converted.
 
 ## Setup
 
@@ -34,7 +24,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set `ADZUNA_APP_ID` and `ADZUNA_API_KEY` in `.env`, plus the API key for the selected LLM provider. For Gemini, configure:
+Configure `.env` with Adzuna credentials and one LLM provider. For Gemini:
 
 ```env
 LLM_PROVIDER=gemini
@@ -44,36 +34,53 @@ ADZUNA_APP_ID=your_adzuna_app_id
 ADZUNA_API_KEY=your_adzuna_api_key
 ```
 
-Keep `.env` private and never commit API keys.
+Other supported providers are `openai` and `anthropic`, using `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Keep `.env` private; never commit API keys.
 
-## Run a market scout
+## Run the Streamlit dashboard
 
-From the project directory:
+```powershell
+streamlit run app.py
+```
+
+Enter the role, location, experience level, work mode, and optional currency. Ambiguous requests pause in the dashboard for clarification and continue on the same graph thread. After analysis, the app displays the report and provides **Download JSON** and **Download Markdown** buttons.
+While a report is being generated, an animated progress indicator appears. Evidence posting IDs are tucked into expandable source tables so the main insights stay readable.
+
+## Run from the command line
+
+Clear request:
 
 ```powershell
 python main.py --request-file .\samples\clear_request.json
 ```
 
-For an ambiguous request that demonstrates the pause/resume interaction:
+Ambiguous request:
 
 ```powershell
 python main.py --request-file .\samples\ambiguous_request.json
 ```
 
-The CLI prints the search plan, search history, analysis, and a preview of up to 20 sourced postings.
+The CLI asks clarification questions when needed, then prints the structured JSON report and Markdown report.
 
-## Verification
+## Report and evidence notes
 
-Run the automated suite:
+- Summary: two or three sentences describing the collected sample, not the entire market.
+- Insights: findings include evidence count, confidence, and posting IDs.
+- Recommendations: most common collected title, top observed skills, and a salary band only when comparable data supports one.
+- Compensation: reports disclosure percentage and currency-specific minimum, maximum, median, and middle 50% range when the source includes usable salary periods. Otherwise it explains why those statistics are unavailable.
+- Hiring outlook: one of Favourable, Competitive, or Hard to fill. Because the current posting dataset does not measure candidate supply or time-to-fill, the current report uses a low-confidence provisional Competitive outlook and states that limitation.
+- Run notes: clarification questions/answers, analyzed posting count, and assumptions.
+- Evidence: collected posting IDs and source links allow findings to be traced back to the retrieved records.
+
+Adzuna's standard search response may omit salary pay periods. In the verified Bengaluru example, the run analyzed 50 postings; six disclosed salary values, but none contained pay-period information, so comparable salary statistics were correctly left unavailable. Results vary as job listings change.
+
+## Tests
 
 ```powershell
 python -m pytest -v
 ```
 
-The current suite has **11 passing tests**, covering intake and resume, search retries, salary handling, skill counts, batching, deduplication, and mocked Adzuna timeout/rate-limit behavior. Those tests mock network and LLM boundaries. Live integration was also verified by running the clear-request sample with configured credentials: the graph returned `analysis_complete`, collected and analyzed 50 real Adzuna postings, and produced demand, compensation-disclosure, and skills findings. In that run, six postings disclosed salary values, but none had a pay period, so comparable salary statistics were correctly left unavailable.
+Automated tests mock LLM and API boundaries; they cover graph routing and resume, bounded retries, timeouts/rate limits, salary normalization limits, skill counts, batching, report validation, and provider errors. For live integration, configure valid credentials and run either sample command or the dashboard.
 
-Live postings and resulting market statistics change over time; the example verification is not a permanent market estimate.
+## Project status
 
-## Not implemented yet
-
-Phase 3 remains: final report Pydantic schema, evidence confidence and hiring outlook, polished JSON and Markdown report generation/downloads, and Streamlit dashboard. See [WRITEUP.md](WRITEUP.md) for the architecture summary, failure modes, and future improvements.
+Phases 1–3 are implemented. Phase 4 remains: final end-to-end testing against clean setup, complete clear/ambiguous sample report artifacts, demo recording, and any submission/repository publishing tasks. See [WRITEUP.md](WRITEUP.md) for the technical overview.

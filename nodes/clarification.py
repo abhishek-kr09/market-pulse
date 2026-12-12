@@ -40,9 +40,11 @@ def clarification_node(state: ScoutState) -> dict[str, object]:
 
     request = dict(state.get("request", {}))
     request.update(answers)
+    clarification_answers = dict(state.get("clarification_answers", {}))
+    clarification_answers.update(answers)
     return {
         "request": request,
-        "clarification_answers": answers,
+        "clarification_answers": clarification_answers,
         "clarification_rounds": state.get("clarification_rounds", 0) + 1,
         "status": "clarification_received",
         "validation_errors": [],

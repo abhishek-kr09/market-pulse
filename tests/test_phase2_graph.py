@@ -2,6 +2,7 @@ import json
 from types import SimpleNamespace
 
 from graph import build_graph
+from schemas.report import MarketSummaryDraft
 from schemas.search import SearchPlan
 
 
@@ -10,7 +11,15 @@ class FakePlanExecutor:
         self.plans = plans
 
     def invoke(self, _messages):
-        return self.plans.pop(0)
+        if self.plans:
+            return self.plans.pop(0)
+        return MarketSummaryDraft(
+            summary=(
+                "The collected sample contains three postings for analyst "
+                "searches in Bengaluru. Candidate supply and time-to-fill were "
+                "not measured."
+            )
+        )
 
 
 class FakeToolExecutor:
@@ -96,6 +105,7 @@ def test_full_graph_broadens_search_at_most_twice(monkeypatch) -> None:
     fake_tool = FakeJobsTool()
     monkeypatch.setattr("nodes.planning.get_chat_model", lambda: fake_model)
     monkeypatch.setattr("nodes.fetching.get_chat_model", lambda: fake_model)
+    monkeypatch.setattr("nodes.reporting.get_chat_model", lambda: fake_model)
     monkeypatch.setattr("nodes.fetching.search_adzuna_jobs", fake_tool)
 
     result = build_graph().invoke(
@@ -111,10 +121,12 @@ def test_full_graph_broadens_search_at_most_twice(monkeypatch) -> None:
         config={"configurable": {"thread_id": "phase2-retry-test"}},
     )
 
-    assert result["status"] == "analysis_complete", result
+    assert result["status"] == "report_complete", result
     assert result["retry_count"] == 2
     assert len(queries) == 3
     assert fake_tool.calls == 3
     assert result["market_analysis"]["postings_analyzed"] == 3
     assert result["market_analysis"]["batch_count"] == 1
     assert result["warnings"]
+    assert result["report_json"]
+    assert result["report_markdown"]

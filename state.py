@@ -64,6 +64,7 @@ class ScoutState(TypedDict, total=False):
     request: dict[str, object]
     validated_request: dict[str, str | None]
     clarification_questions: list[ClarificationQuestion]
+    questions_asked: list[ClarificationQuestion]
     clarification_rounds: int
     clarification_answers: dict[str, object]
     validation_errors: list[str]
@@ -73,5 +74,7 @@ class ScoutState(TypedDict, total=False):
     search_history: list[dict[str, str | int]]
     jobs: list[dict[str, object]]
     market_analysis: dict[str, object]
+    report_json: str
+    report_markdown: str
     warnings: list[str]
     status: str

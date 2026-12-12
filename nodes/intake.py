@@ -71,6 +71,13 @@ def intake_node(state: ScoutState) -> dict[str, object]:
 
     normalized_request = request.model_dump()
     questions = build_clarification_questions(request)
+    questions_asked = list(state.get("questions_asked", []))
+    known_prompts = {question["prompt"] for question in questions_asked}
+    for question in questions:
+        if question["prompt"] not in known_prompts:
+            questions_asked.append(question)
+            known_prompts.add(question["prompt"])
+
     if questions:
         rounds = state.get("clarification_rounds", 0)
         if rounds >= 2:
@@ -78,6 +85,7 @@ def intake_node(state: ScoutState) -> dict[str, object]:
                 "status": "error",
                 "validated_request": normalized_request,
                 "clarification_questions": [],
+                "questions_asked": questions_asked,
                 "validation_errors": [
                     "The request is still incomplete after two clarification rounds."
                 ],
@@ -86,6 +94,7 @@ def intake_node(state: ScoutState) -> dict[str, object]:
             "status": "clarification_required",
             "validated_request": normalized_request,
             "clarification_questions": questions,
+            "questions_asked": questions_asked,
             "validation_errors": [],
         }
 
@@ -93,5 +102,6 @@ def intake_node(state: ScoutState) -> dict[str, object]:
         "status": "request_validated",
         "validated_request": normalized_request,
         "clarification_questions": [],
+        "questions_asked": questions_asked,
         "validation_errors": [],
     }

@@ -52,6 +52,13 @@ def main() -> None:
             config=config,
         )
 
+    if result.get("status") == "report_complete":
+        print("=== Structured JSON report ===")
+        print(result["report_json"])
+        print("\n=== Markdown report ===\n")
+        print(result["report_markdown"])
+        return
+
     postings = result.get("jobs", [])
     output = {
         "status": result.get("status"),

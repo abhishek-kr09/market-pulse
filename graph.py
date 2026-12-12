@@ -11,6 +11,7 @@ from nodes.clarification import clarification_node
 from nodes.fetching import fetch_jobs_node
 from nodes.intake import intake_node
 from nodes.planning import plan_search_node, retry_search_node
+from nodes.reporting import generate_brief_node
 from state import ScoutState
 
 
@@ -92,6 +93,14 @@ def route_after_retry(
     return END
 
 
+def route_after_analysis(
+    state: ScoutState,
+) -> Literal["generate_brief_node", "__end__"]:
+    if state.get("status") == "analysis_complete":
+        return "generate_brief_node"
+    return END
+
+
 def build_intake_graph(checkpointer: Checkpointer | None = None):
     """Build the Phase 1 intake and clarification graph for focused tests."""
     builder = StateGraph(ScoutState)
@@ -102,7 +111,7 @@ def build_intake_graph(checkpointer: Checkpointer | None = None):
 
 
 def build_graph(checkpointer: Checkpointer | None = None):
-    """Build the full LangGraph flow through live fetch and market analysis."""
+    """Build the full LangGraph flow through report generation."""
     builder = StateGraph(ScoutState)
     _add_intake_nodes(builder, route_after_intake)
     builder.add_node("plan_search_node", plan_search_node)
@@ -110,11 +119,13 @@ def build_graph(checkpointer: Checkpointer | None = None):
     builder.add_node("check_postings_node", check_postings_node)
     builder.add_node("retry_search_node", retry_search_node)
     builder.add_node("analyze_market_node", analyze_market_node)
+    builder.add_node("generate_brief_node", generate_brief_node)
     builder.add_conditional_edges("plan_search_node", route_after_plan)
     builder.add_conditional_edges("fetch_jobs_node", route_after_fetch)
     builder.add_conditional_edges("check_postings_node", route_after_check)
     builder.add_conditional_edges("retry_search_node", route_after_retry)
-    builder.add_edge("analyze_market_node", END)
+    builder.add_conditional_edges("analyze_market_node", route_after_analysis)
+    builder.add_edge("generate_brief_node", END)
     return builder.compile(
         checkpointer=checkpointer if checkpointer is not None else MemorySaver()
     )
