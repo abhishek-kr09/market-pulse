@@ -10,7 +10,7 @@
 - Duplicate removal, sparse-result broadening (up to two retries), and bounded Adzuna timeout/rate-limit retries.
 - Demand, compensation disclosure, and normalized skill analysis. Skills are counted once per posting; datasets over 200 postings are batched.
 - Pydantic-validated report with evidence counts and posting IDs, confidence levels, recommendations, a hiring outlook, assumptions/run notes, and source references.
-- Streamlit dashboard with report display and JSON/Markdown downloads.
+- Streamlit dashboard with employer counts and skill counts derived from traceable report evidence, a demanded-skills bar chart, and JSON/Markdown downloads.
 - Salary statistics use only disclosed values with supported currency and explicit pay period. Values without period are not annualized by assumption; currencies are not silently converted.
 
 ## Setup
@@ -36,24 +36,26 @@ ADZUNA_API_KEY=your_adzuna_api_key
 
 Other supported providers are `openai` and `anthropic`, using `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Keep `.env` private; never commit API keys.
 
-## Run the Streamlit dashboard
+## Run Instructions
+
+### Streamlit dashboard
 
 ```powershell
 streamlit run app.py
 ```
 
 Enter the role, location, experience level, work mode, and optional currency. Ambiguous requests pause in the dashboard for clarification and continue on the same graph thread. After analysis, the app displays the report and provides **Download JSON** and **Download Markdown** buttons.
-While a report is being generated, an animated progress indicator appears. Evidence posting IDs are tucked into expandable source tables so the main insights stay readable.
+While a report is being generated, a progress indicator appears. The dashboard also shows the employers and skills most represented in the collected sample, salary availability, hiring outlook, confidence, and evidence counts. Evidence posting IDs are tucked into expandable source tables so the main insights stay readable.
 
-## Run from the command line
+### Command line
 
-Clear request:
+Run a clear request:
 
 ```powershell
 python main.py --request-file .\samples\clear_request.json
 ```
 
-Ambiguous request:
+Run an ambiguous request (the CLI prompts for clarification before resuming):
 
 ```powershell
 python main.py --request-file .\samples\ambiguous_request.json
@@ -81,6 +83,6 @@ python -m pytest -v
 
 Automated tests mock LLM and API boundaries; they cover graph routing and resume, bounded retries, timeouts/rate limits, salary normalization limits, skill counts, batching, report validation, and provider errors. For live integration, configure valid credentials and run either sample command or the dashboard.
 
-## Project status
+## Phase 4 status
 
-Phases 1–3 are implemented. Phase 4 remains: final end-to-end testing against clean setup, complete clear/ambiguous sample report artifacts, demo recording, and any submission/repository publishing tasks. See [WRITEUP.md](WRITEUP.md) for the technical overview.
+Phases 1–3 are implemented. The clear and ambiguous sample scenarios are documented in `samples/`; run them with configured API credentials to generate fresh reports. The test suite also includes Streamlit interaction coverage and checks for missing salaries, sparse results, and API failures. Complete a clean-environment run and record a demo before submission. See [WRITEUP.md](WRITEUP.md) for the technical overview.

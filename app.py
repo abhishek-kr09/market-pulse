@@ -1,3 +1,4 @@
+from datetime import timezone
 from uuid import uuid4
 
 import streamlit as st
@@ -6,46 +7,12 @@ from langgraph.types import Command
 
 from graph import graph
 from schemas.report import MarketReport
+from utils.dashboard_metrics import top_employer_postings, top_skill_postings
 
 
 st.set_page_config(page_title="Market Pulse", page_icon="📊", layout="wide")
-st.markdown(
-    """
-    <style>
-    .block-container { max-width: 1180px; padding-top: 2rem; padding-bottom: 4rem; }
-    .mp-eyebrow { color: #22c9b8; font-size: .82rem; font-weight: 700;
-                  letter-spacing: .12em; text-transform: uppercase; }
-    .mp-subtitle { opacity: .76; margin-top: -.5rem; margin-bottom: 1.5rem; }
-    .mp-loader { display: flex; align-items: center; gap: .9rem;
-                 padding: 1rem 1.1rem; margin: .8rem 0 1.2rem;
-                 border: 1px solid rgba(34, 201, 184, .35);
-                 border-radius: 14px;
-                 background: linear-gradient(100deg,
-                   rgba(34, 201, 184, .12), rgba(34, 201, 184, .03)); }
-    .mp-orbit { width: 30px; height: 30px; flex: 0 0 30px;
-                border: 3px solid rgba(34, 201, 184, .22);
-                border-top-color: #22c9b8; border-radius: 50%;
-                animation: mp-spin .85s linear infinite; }
-    .mp-loader-title { font-weight: 700; }
-    .mp-loader-copy { opacity: .72; font-size: .88rem; }
-    .mp-confidence { color: #22c9b8; font-weight: 700; }
-    .mp-source-link { overflow-wrap: anywhere; }
-    @keyframes mp-spin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) {
-      .mp-orbit { animation: none; }
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-st.markdown('<div class="mp-eyebrow">Talent Market Scout</div>', unsafe_allow_html=True)
 st.title("Market Pulse")
-st.markdown(
-    '<div class="mp-subtitle">Turn a hiring request into a clear, '
-    "evidence-backed market snapshot.</div>",
-    unsafe_allow_html=True,
-)
+st.caption("Talent Market Scout · Evidence-backed hiring market reports")
 
 if "scout_result" not in st.session_state:
     st.session_state.scout_result = None
@@ -67,29 +34,18 @@ def _save_result(result: dict[str, object]) -> None:
     )
 
 
-def _run_with_animation(
+def _invoke_graph(
     input_value: dict[str, object] | Command,
     config: dict[str, dict[str, str]],
 ) -> dict[str, object]:
-    loader = st.empty()
-    loader.markdown(
-        """
-        <div class="mp-loader">
-          <div class="mp-orbit"></div>
-          <div>
-            <div class="mp-loader-title">Scouting the talent market</div>
-            <div class="mp-loader-copy">
-              Planning searches · collecting live postings · analyzing evidence
-            </div>
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    try:
+    with st.spinner(
+        "Building your report: planning searches, collecting postings, and analyzing evidence..."
+    ):
         return graph.invoke(input_value, config=config)
-    finally:
-        loader.empty()
+
+
+def _format_salary(value: float | None) -> str:
+    return f"{value:,.2f}" if value is not None else "Not available"
 
 
 with st.container(border=True):
@@ -138,7 +94,7 @@ if submitted:
     }
     try:
         _save_result(
-            _run_with_animation(
+            _invoke_graph(
                 {"request": request},
                 config=_config(thread_id),
             )
@@ -169,7 +125,7 @@ if pending and st.session_state.active_thread_id:
     if resumed:
         try:
             _save_result(
-                _run_with_animation(
+                _invoke_graph(
                     Command(resume=answers),
                     config=_config(st.session_state.active_thread_id),
                 )
@@ -187,64 +143,146 @@ if result:
 
     if result.get("status") == "report_complete":
         report = MarketReport.model_validate_json(result["report_json"])
-        st.divider()
-        st.header("Your market snapshot")
-        st.markdown("#### Summary")
-        st.write(report.summary)
+        evidence_by_id = {
+            item.posting_id: item
+            for item in report.evidence
+            if item.posting_id.strip()
+        }
+        analyzed_count = report.run_notes.postings_analyzed
+        evidence_count = len(evidence_by_id)
+        if evidence_count != analyzed_count or len(evidence_by_id) != len(report.evidence):
+            st.warning(
+                "The report's posting total differs from its unique evidence "
+                f"IDs ({analyzed_count} analyzed; {evidence_count} traceable). "
+                "Counts below use the report evidence."
+            )
 
-        columns = st.columns(3)
-        columns[0].metric(
-            "Postings analyzed",
-            report.run_notes.postings_analyzed,
-            help="Unique postings retained after deduplication.",
+        market_analysis = result.get("market_analysis")
+        if isinstance(market_analysis, dict):
+            skill_rows, skill_warnings = top_skill_postings(
+                market_analysis,
+                report.evidence,
+                report.recommendations.top_skills,
+            )
+        else:
+            skill_rows, skill_warnings = [], [
+                "Skill analysis is missing from the completed graph result."
+            ]
+
+        st.divider()
+        role = report.request.job_role or "Role not specified"
+        location = report.request.location or "Location not specified"
+        generated_at = report.generated_at.astimezone(timezone.utc)
+        st.header(f"{role} · {location}")
+        st.caption(
+            "Report generated "
+            f"{generated_at.strftime('%d %b %Y, %H:%M UTC')}"
         )
-        percentage = report.compensation.disclosure_percentage
-        columns[1].metric(
-            "Salary disclosed",
-            (
-                f"{report.compensation.disclosed_postings} / "
-                f"{report.run_notes.postings_analyzed}"
-            ),
-            (
-                f"{percentage:.1f}% of postings"
-                if percentage is not None
-                else "Rate unavailable"
-            ),
-            delta_color="off",
-            help="A disclosed salary is not necessarily comparable if its pay period is missing.",
-        )
-        columns[2].metric(
-            "Hiring outlook",
-            report.hiring_outlook.label.value,
-            f"{report.hiring_outlook.confidence.value} confidence · provisional",
-            delta_color="off",
-            help=report.hiring_outlook.reasoning,
+
+        with st.container(border=True):
+            st.subheader("Market summary")
+            st.write(report.summary)
+            columns = st.columns(3)
+            columns[0].metric(
+                "Postings analyzed",
+                evidence_count,
+                help="Unique posting IDs in the report evidence.",
+            )
+            disclosed = report.compensation.disclosed_postings
+            disclosure_rate = (
+                disclosed / evidence_count * 100 if evidence_count else None
+            )
+            columns[1].metric(
+                "Salary disclosed",
+                f"{disclosed} / {evidence_count}",
+                (
+                    f"{disclosure_rate:.1f}% of postings"
+                    if disclosure_rate is not None
+                    else "Rate unavailable"
+                ),
+                delta_color="off",
+                help=(
+                    "Disclosed salary values are not necessarily comparable "
+                    "when currency or pay period is missing."
+                ),
+            )
+            columns[2].metric(
+                "Hiring outlook",
+                report.hiring_outlook.label.value,
+                f"{report.hiring_outlook.confidence.value} confidence · provisional",
+                delta_color="off",
+                help=report.hiring_outlook.reasoning,
+            )
+
+        st.info(
+            f"**Why this outlook:** Based on {evidence_count} collected "
+            f"posting(s), {report.hiring_outlook.reasoning}"
         )
 
         if result.get("warnings"):
             for warning in result["warnings"]:
                 st.warning(warning)
 
+        with st.container(border=True):
+            st.subheader("Top hiring employers in this sample")
+            employer_rows = top_employer_postings(report.evidence)
+            if employer_rows:
+                st.caption(
+                    "Counts are unique postings in this report's evidence, "
+                    "not each employer's total vacancies."
+                )
+                st.dataframe(
+                    [
+                        {
+                            "Employer": row.name,
+                            "Postings in evidence": row.count,
+                        }
+                        for row in employer_rows
+                    ],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+                for employer in employer_rows:
+                    with st.expander(
+                        f"{employer.name} · {employer.count} posting(s)"
+                    ):
+                        st.dataframe(
+                            [
+                                {
+                                    "Posting ID": item.posting_id,
+                                    "Title": item.title,
+                                    "Location": item.location or "Not listed",
+                                    "Source": item.url or "",
+                                }
+                                for item in report.evidence
+                                if item.posting_id in employer.posting_ids
+                            ],
+                            use_container_width=True,
+                            hide_index=True,
+                            column_config={
+                                "Source": st.column_config.LinkColumn(
+                                    "Source", display_text="Open posting"
+                                )
+                            },
+                        )
+            else:
+                st.info(
+                    "Employer names were not available in the report evidence."
+                )
+
         st.subheader("What the postings show")
         st.caption(
             "Each finding is based on the collected sample. Open its evidence "
             "panel to inspect the source postings."
         )
-        evidence_by_id = {
-            item.posting_id: item for item in report.evidence
-        }
         for insight in report.insights:
             with st.container(border=True):
                 title_column, confidence_column = st.columns([4, 1])
                 title_column.markdown(
-                    f"**{insight.title}**  \n"
-                    f"<span class='mp-eyebrow'>{insight.dimension}</span>",
-                    unsafe_allow_html=True,
+                    f"**{insight.title}** · {insight.dimension}"
                 )
-                confidence_column.markdown(
-                    f"<span class='mp-confidence'>"
-                    f"{insight.confidence.value} confidence</span>",
-                    unsafe_allow_html=True,
+                confidence_column.caption(
+                    f"{insight.confidence.value} confidence"
                 )
                 st.write(insight.finding)
                 st.caption(
@@ -293,13 +331,21 @@ if result:
                 [
                     {
                         "Currency": item.currency,
-                        "Pay period": item.period,
+                        "Pay period": (
+                            "Unavailable"
+                            if item.period == "not comparable"
+                            else item.period
+                        ),
                         "Comparable postings": item.postings_with_comparable_salary,
-                        "Minimum": item.minimum,
-                        "Maximum": item.maximum,
-                        "Median": item.median,
-                        "Middle 50% low": item.middle_50_percent_minimum,
-                        "Middle 50% high": item.middle_50_percent_maximum,
+                        "Minimum": _format_salary(item.minimum),
+                        "Maximum": _format_salary(item.maximum),
+                        "Median": _format_salary(item.median),
+                        "Middle 50% low": _format_salary(
+                            item.middle_50_percent_minimum
+                        ),
+                        "Middle 50% high": _format_salary(
+                            item.middle_50_percent_maximum
+                        ),
                     }
                     for item in report.compensation.salary_statistics
                 ],
@@ -307,20 +353,24 @@ if result:
                 hide_index=True,
             )
         else:
-            st.info(
-                "No postings disclosed salary, so salary statistics "
-                "cannot be calculated."
-            )
-        if (
-            report.compensation.unstandardized_postings
-            or report.recommendations.salary_band_limitation
-        ):
-            st.caption(
-                report.recommendations.salary_band_limitation
-                or (
-                    f"{report.compensation.unstandardized_postings} salary "
-                    "disclosure(s) could not be standardized."
+            if report.compensation.disclosed_postings:
+                st.info(
+                    f"{report.compensation.disclosed_postings} posting(s) "
+                    "disclosed salary, but no comparable statistics are "
+                    "available. Missing or unsupported salary details are "
+                    "not estimated."
                 )
+            else:
+                st.info(
+                    "No salary information was disclosed, so salary statistics "
+                    "cannot be calculated."
+                )
+        if report.compensation.unstandardized_postings:
+            st.info(
+                f"{report.compensation.unstandardized_postings} salary "
+                "disclosure(s) lack a supported currency and/or explicit pay "
+                "period. They are excluded from comparisons, not treated as "
+                "annual salaries."
             )
 
         st.subheader("Recommendations")
@@ -337,17 +387,76 @@ if result:
             )
         else:
             st.markdown("**Suggested salary range**  \nNot available")
-        if report.recommendations.salary_band_limitation:
-            st.caption(report.recommendations.salary_band_limitation)
-        st.markdown("**Skills to consider**")
-        if report.recommendations.top_skills:
-            for skill in report.recommendations.top_skills:
-                st.write(
-                    f"- {skill.skill} — mentioned in "
-                    f"{skill.evidence_count} posting(s)"
+            if report.compensation.disclosed_postings:
+                st.caption(
+                    "Salary was disclosed, but a comparable range cannot be "
+                    "recommended without standardized pay-period data."
                 )
-        else:
-            st.write("No skills could be identified in the collected text.")
+            else:
+                st.caption(
+                    "A salary range cannot be recommended because no collected "
+                    "posting disclosed salary."
+                )
+
+        with st.container(border=True):
+            st.subheader("Most demanded skills")
+            if skill_warnings:
+                for warning in skill_warnings:
+                    st.warning(warning)
+            if skill_rows:
+                chart_column, table_column = st.columns([1.5, 1])
+                with chart_column:
+                    st.bar_chart(
+                        {
+                            "Skill": [row.name for row in skill_rows],
+                            "Postings": [row.count for row in skill_rows],
+                        },
+                        x="Skill",
+                        y="Postings",
+                        horizontal=True,
+                        x_label="Skill",
+                        y_label="Unique postings",
+                        height=300,
+                    )
+                with table_column:
+                    st.dataframe(
+                        [
+                            {
+                                "Skill": row.name,
+                                "Postings in evidence": row.count,
+                            }
+                            for row in skill_rows
+                        ],
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                    for skill in skill_rows:
+                        with st.expander(
+                            f"{skill.name} · {skill.count} posting(s)"
+                        ):
+                            st.dataframe(
+                                [
+                                    {
+                                        "Posting ID": item.posting_id,
+                                        "Title": item.title,
+                                        "Company": item.company or "Not listed",
+                                        "Source": item.url or "",
+                                    }
+                                    for posting_id in skill.posting_ids
+                                    if (item := evidence_by_id.get(posting_id))
+                                ],
+                                use_container_width=True,
+                                hide_index=True,
+                                column_config={
+                                    "Source": st.column_config.LinkColumn(
+                                        "Source", display_text="Open posting"
+                                    )
+                                },
+                            )
+            else:
+                st.info(
+                    "No skills with traceable posting evidence were identified."
+                )
 
         st.subheader("Run notes")
         note_columns = st.columns(2)

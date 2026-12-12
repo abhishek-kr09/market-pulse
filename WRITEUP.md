@@ -2,7 +2,7 @@
 
 ## Status and purpose
 
-Phases 1–3 are implemented. Market Pulse turns a hiring request into a traceable market snapshot using live Adzuna postings. The graph handles intake and human clarification, search planning and retries, evidence-based analysis, and report generation. A Streamlit app presents the report and allows JSON and Markdown downloads.
+Phases 1–3 are implemented. Market Pulse turns a hiring request into a traceable market snapshot using live Adzuna postings. The graph handles intake and human clarification, search planning and retries, evidence-based analysis, and report generation. A Streamlit app presents the report and allows JSON and Markdown downloads. Phase 4 focuses on clean-setup verification and submission readiness.
 
 ## Graph architecture and human review
 
@@ -18,14 +18,14 @@ Compensation analysis separates disclosure from comparable salary data. It does 
 
 The Pydantic report includes a two- or three-sentence market summary, evidence-backed insights with counts/confidence/source IDs, recommendations, compensation statistics where supported, exactly one hiring-outlook category, and run notes. JSON and readable Markdown are generated from the validated report. Each statistic is tied to collected posting evidence. The outlook is explicitly provisional and low-confidence Competitive because the job-posting dataset does not measure candidate supply or time-to-fill.
 
-The Streamlit dashboard collects the request, presents clarification questions when the graph pauses, displays the report, and offers JSON and Markdown downloads. Its animated loading state communicates that planning, live retrieval, and analysis are in progress; evidence IDs are kept in expandable source tables to keep the main view readable. The CLI provides the same graph flow and prints both report formats.
+The Streamlit dashboard collects the request, presents clarification questions when the graph pauses, displays the report, and offers JSON and Markdown downloads. Employer and skill counts are derived from report evidence; the demanded-skills chart uses those same unique posting counts. The CLI provides the same graph flow and prints both report formats.
 
 ## Failure handling and verification
 
 Missing credentials, invalid LLM output, provider errors, unsupported tool calls, Adzuna timeouts, rate limits, and other API failures are surfaced explicitly. Network/API retries are bounded, as are broadening and clarification loops. Sparse results continue with a warning instead of invented jobs or statistics.
 
-Automated tests cover Phase 1 intake/resume and Phase 2 search, retry, deduplication, compensation and skill analysis, and Phase 3 report schema/output/error handling. A live Adzuna run for Data Analyst roles around Bengaluru collected and analyzed 50 postings. Six disclosed salary values had no explicit pay period, so comparable salary statistics were omitted.
+Automated tests cover clear intake, clarification pause/resume, search retries, deduplication, compensation and skill analysis, report schema/output/error handling, evidence-based dashboard counts, and Streamlit clear/ambiguous interactions. API boundaries are mocked in tests; the two sample scenarios can be run with live credentials for current market data. A previously verified live Adzuna run for Data Analyst roles around Bengaluru collected and analyzed 50 postings. Six disclosed salary values had no explicit pay period, so comparable salary statistics were omitted.
 
-## Future improvements
+## Phase 4 status
 
-Phase 4 can add clean-environment end-to-end testing, finalized sample report artifacts, a recorded demo, and submission/repository tasks. Longer-term improvements could include verified salary-period enrichment, a trusted foreign-exchange source, richer source-quality scoring, additional job boards, persistent history, and deployment monitoring.
+The clear and ambiguous sample Markdown files document expected workflow behavior without embedding invented market figures. A fresh virtual-environment run, live report generation, and short demo remain to be verified before submission. Longer-term improvements could include verified salary-period enrichment, a trusted foreign-exchange source, richer source-quality scoring, additional job boards, persistent history, and deployment monitoring.
